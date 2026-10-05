@@ -1,0 +1,62 @@
+TRAFFIC LIGHT CONTROLLER - RESULTS
+===================================
+
+DESIGN
+- 2 roads (main + side), Moore FSM, 4 states, binary encoding
+- State encoding in code: S0=00, S1=10, S2=01, S3=11
+- Durations: main green 10 ticks, main yellow 2, side green 10, side yellow 2
+- Full cycle: 24 ticks
+- Counter: 4-bit, synchronous clear (clear = done)
+- done fires at count 9 in green states, count 1 in yellow states
+
+SIMULATION (Vivado)
+- Sequence correct: main green -> main yellow -> side green -> side yellow -> repeat
+- Durations measured: 10 / 2 / 10 / 2 cycles
+- First main green shows 11 cycles (reset cycles included)
+- done and clear pulse together for one cycle at each state change
+- Counter drops to 0 on the same edge the lights change
+- Both greens never high together, no x values after reset
+- Waveform: waveform.png
+
+SYNTHESIS (Yosys, manual flow: proc, opt, techmap, opt, dfflibmap, abc, opt)
+Library: sky130_fd_sc_hd__tt_025C_1v80
+Module     Cells   Flip-flops   Area (um^2)
+counter     13        4          130.12
+fsm         12        2          101.35
+top          6        0           23.77   (done logic)
+TOTAL       29        6          255.24
+
+TIMING (OpenSTA, pre-layout, ideal clock, tt 25C 1.8V)
+Clock period   Setup slack
+10 ns          +7.45 ns  (MET)
+2.6 ns         +0.05 ns  (MET)
+2.4 ns         -0.15 ns  (VIOLATED)
+- Min period 2.43 + 0.12 = 2.55 ns, f_max about 392 MHz
+- Hold slack: +0.46 ns (MET)
+
+POWER (OpenSTA, 100 MHz, default switching activity, ideal clock)
+- Total 27.7 uW (sequential 26.3 uW, combinational 1.36 uW)
+
+CAVEATS
+- Pre-layout: no wire delay, ideal clock, so real f_max is lower
+- Power is an estimate (default activity)
+- FSM uses 2 lpflow_isobufsrc_1 cells; many P&R flows exclude these
+
+LAYOUT (OpenLane 1, run1, RTL to GDSII, sky130_fd_sc_hd, tt 25C 1.8V)
+- Config: top = top, CLOCK_PERIOD 10 ns, die 100 x 100 um (set by hand), PL_TARGET_DENSITY 0.5
+- Final GDS: ~/OpenLaneUser/designs/traffic_light/runs/run1/results/final/gds/top.gds
+- OpenLane synthesis: 43 cells, 8 flip-flops (dfxtp_2), logic area 450.43 um^2
+- Signoff: Magic DRC 0, TritonRoute 0, antenna 0, LVS errors 0, XOR differences 0
+- KLayout DRC and CVC did not run (metrics show -1), so DRC evidence is Magic only
+- Post-layout timing (after RCX): setup slack +6.26 ns, hold slack +0.35 ns, WNS 0, TNS 0
+- Estimated f_max post-layout: 1 / (10 - 6.26) ns = about 267 MHz (estimate, not re-run at a faster clock)
+- Die 0.01 mm^2, core 6761 um^2, total cells 763 (includes tap, decap, fill)
+- Power post-layout (typical corner, 10 ns clock): total 112 uW
+  (internal 90.8 uW, switching 20.7 uW, leakage 0.84 nW; sequential 36.7 uW, combinational 74.8 uW)
+- Pre-layout power was 27.7 uW; the layout adds clock tree and repair cells (likely cause, not confirmed)
+- Layout screenshots: layout_full.png (full chip), layout_zoom.png (standard cells)
+
+NOTE ON TWO NETLISTS
+- Pre-layout numbers (29 cells, 6 flops, 255.24 um^2, 392 MHz, 27.7 uW) are the binary Yosys netlist
+- Layout numbers are from OpenLane's own synthesis (8 flops, so the FSM was probably recoded to one-hot)
+- They are not the same netlist, so do not compare them as one design
